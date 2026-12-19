@@ -40,6 +40,20 @@ const PATCHES: Patch[] = [
       'both backends available. It also matches the wgpu version ruffle_render_wgpu uses, so only one wgpu is built.',
     apply: (src) => src.replace(/^wgpu\s*=\s*\{[^}\n]*\}\s*$/m, 'wgpu = "23"'),
   },
+  {
+    id: 'rust-renderer-ndk-window-handle',
+    file: 'native/src/renderer.rs',
+    why:
+      'renderer.rs builds the Android window handle with `NonZeroIsize::new(anw_ptr as isize)` and then calls ' +
+      '`nn.cast()`, which does not exist on NonZero<isize> (error E0599). raw-window-handle 0.6 ' +
+      '`AndroidNdkWindowHandle::new` takes a `NonNull<c_void>`, so the pointer is wrapped with NonNull directly. ' +
+      'Same semantics (null pointer is rejected with the same error message).',
+    apply: (src) =>
+      src
+        .replace('NonZeroIsize::new(anw_ptr as isize)', 'std::ptr::NonNull::new(anw_ptr)')
+        .replace('AndroidNdkWindowHandle::new(nn.cast())', 'AndroidNdkWindowHandle::new(nn)')
+        .replace(/^use std::num::NonZeroIsize;\r?\n/m, ''),
+  },
 ];
 
 const root = resolve(process.env.VOLTSWF_OUT_DIR || 'android-project');
