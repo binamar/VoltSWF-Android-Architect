@@ -64,6 +64,21 @@ const PATCHES: Patch[] = [
       'per-game configs and control layouts).',
     apply: (src) => src.replace('android:backupRules=', 'android:fullBackupContent='),
   },
+  {
+    id: 'kotlin-emulator-activity-missing-import',
+    file: 'app/src/main/java/org/voltswf/emulator/emulator/EmulatorActivity.kt',
+    why:
+      'EmulatorActivity.kt calls `json.encodeToString(cfg)` without importing the reified extension ' +
+      '`kotlinx.serialization.encodeToString` (Kotlin errors: "Cannot infer type for this parameter", ' +
+      '"Argument type mismatch ... SerializationStrategy<T> was expected"). Only the missing import is added.',
+    apply: (src) =>
+      src.includes('import kotlinx.serialization.encodeToString')
+        ? src
+        : src.replace(
+            'import kotlinx.serialization.json.Json\n',
+            'import kotlinx.serialization.encodeToString\nimport kotlinx.serialization.json.Json\n'
+          ),
+  },
 ];
 
 const root = resolve(process.env.VOLTSWF_OUT_DIR || 'android-project');
