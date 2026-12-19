@@ -30,6 +30,16 @@ const PATCHES: Patch[] = [
       'No generated Rust file imports it, so removing the line changes no behaviour.',
     apply: (src) => src.replace(/^ruffle_common\s*=.*\r?\n/m, ''),
   },
+  {
+    id: 'cargo-wgpu-drop-invalid-features',
+    file: 'native/Cargo.toml',
+    why:
+      'The generated Cargo.toml requests wgpu 23 with features ["vulkan", "gles"], but wgpu 23 has no such ' +
+      'cargo features ("depends on `wgpu` with feature `gles` but `wgpu` does not have that feature"). ' +
+      'On Android the Vulkan and GL(ES) backends are always compiled in, so plain `wgpu = "23"` keeps ' +
+      'both backends available. It also matches the wgpu version ruffle_render_wgpu uses, so only one wgpu is built.',
+    apply: (src) => src.replace(/^wgpu\s*=\s*\{[^}\n]*\}\s*$/m, 'wgpu = "23"'),
+  },
 ];
 
 const root = resolve(process.env.VOLTSWF_OUT_DIR || 'android-project');
