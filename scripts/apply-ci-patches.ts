@@ -54,6 +54,16 @@ const PATCHES: Patch[] = [
         .replace('AndroidNdkWindowHandle::new(nn.cast())', 'AndroidNdkWindowHandle::new(nn)')
         .replace(/^use std::num::NonZeroIsize;\r?\n/m, ''),
   },
+  {
+    id: 'manifest-backup-rules-attribute',
+    file: 'app/src/main/AndroidManifest.xml',
+    why:
+      'The generated manifest sets `android:backupRules="@xml/backup_rules"`, an attribute that does not exist ' +
+      '(AAPT: "attribute android:backupRules not found"). backup_rules.xml uses the <full-backup-content> format, ' +
+      'whose manifest attribute is `android:fullBackupContent`. Same file, same intent (auto-backup of .sol saves, ' +
+      'per-game configs and control layouts).',
+    apply: (src) => src.replace('android:backupRules=', 'android:fullBackupContent='),
+  },
 ];
 
 const root = resolve(process.env.VOLTSWF_OUT_DIR || 'android-project');
