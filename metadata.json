@@ -1,0 +1,6 @@
+{
+  "name": "VoltSWF Android Architect",
+  "description": "Complete native Android Flash (.SWF) emulator codebase generator, Rust/NDK/Compose source explorer, deep engine configurator, and freeform virtual controller studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
