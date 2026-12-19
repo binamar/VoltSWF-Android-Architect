@@ -99,6 +99,11 @@ jobs:
           VOLTSWF_VERSION_CODE_OFFSET: ${{ github.run_number }}
         run: bun run scripts/export-android-project.ts >> "$GITHUB_OUTPUT"
 
+      - name: Apply CI-only patches to the generated project
+        env:
+          VOLTSWF_OUT_DIR: ${{ env.PROJECT_DIR }}
+        run: bun run scripts/apply-ci-patches.ts
+
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
