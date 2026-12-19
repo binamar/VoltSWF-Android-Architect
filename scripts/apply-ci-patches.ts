@@ -79,6 +79,14 @@ const PATCHES: Patch[] = [
             'import kotlinx.serialization.encodeToString\nimport kotlinx.serialization.json.Json\n'
           ),
   },
+  {
+    id: 'backup-rules-remove-invalid-cache-exclusion',
+    file: 'app/src/main/res/xml/backup_rules.xml',
+    why:
+      'Android full-backup rules do not accept `cache` as a domain. Cache data is already excluded by Android, ' +
+      'so removing this invalid exclusion preserves the intended behavior while allowing release lint to pass.',
+    apply: (src) => src.replace('    <exclude domain="cache" path="." />\n', ''),
+  },
 ];
 
 const root = resolve(process.env.VOLTSWF_OUT_DIR || 'android-project');
