@@ -17,7 +17,7 @@ export const DEFAULT_PROJECT_METADATA: ProjectMetadata = {
   targetSdk: 35,
   compileSdk: 35,
   ndkVersion: '27.2.12479018',
-  rustChannel: '1.84.0',
+  rustChannel: '1.86.0',
   abis: ['arm64-v8a', 'armeabi-v7a', 'x86_64'],
 };
 

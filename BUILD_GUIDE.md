@@ -4,7 +4,7 @@
 - **JDK 17** (Temurin / OpenJDK 17)
 - **Android SDK** API 35 & **NDK** `27.2.12479018`
 - **CMake** `3.22.1`
-- **Rust** `1.84.0+` with `cargo-ndk` (`cargo install cargo-ndk`)
+- **Rust** `1.86.0+` with `cargo-ndk` (`cargo install cargo-ndk`)
 - **Gradle** `8.11.1` when building from the command line (the GitHub workflow installs it for you).
 
 ## Option 1: Android Studio (Recommended)
