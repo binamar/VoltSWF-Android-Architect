@@ -16,7 +16,7 @@ jobs:
     env:
       NDK_VERSION: "27.2.12479018"
       CMAKE_VERSION: "3.22.1"
-      RUST_VERSION: "1.86.0"
+      RUST_VERSION: "1.88.0"
 
     steps:
       - name: Checkout repository
