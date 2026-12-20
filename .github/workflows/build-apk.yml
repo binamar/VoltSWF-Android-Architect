@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -28,12 +31,9 @@ jobs:
       - name: Install Android SDK, NDK r27 & CMake
         uses: android-actions/setup-android@v3
         with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-            ndk;${{ env.NDK_VERSION }}
-            cmake;${{ env.CMAKE_VERSION }}
+          packages: >-
+            platform-tools platforms;android-35 build-tools;35.0.0
+            ndk;${{ env.NDK_VERSION }} cmake;${{ env.CMAKE_VERSION }}
 
       - name: Set up Rust toolchain & Android targets
         uses: dtolnay/rust-toolchain@master
@@ -59,9 +59,9 @@ jobs:
             ${{ runner.os }}-cargo-ndk-
 
       - name: Build Rust ruffle_core native libraries
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
         run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           chmod +x scripts/build-native.sh
           bash scripts/build-native.sh
 
@@ -70,15 +70,84 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build Debug APK
+      - name: Prepare release signing
+        env:
+          KS_B64: ${{ secrets.VOLTSWF_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.VOLTSWF_STORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.VOLTSWF_KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.VOLTSWF_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ks="$RUNNER_TEMP/voltswf-release.jks"
+          if [ -n "${KS_B64:-}" ]; then
+            echo "$KS_B64" | base64 -d > "$ks"
+            alias_name="${KS_ALIAS:-voltswf_key}"
+            store_pass="$KS_PASS"
+            key_pass="${KS_KEY_PASS:-$KS_PASS}"
+            echo "Using the repository release keystore."
+          else
+            store_pass="$(openssl rand -hex 16)"
+            key_pass="$store_pass"
+            alias_name="voltswf_key"
+            keytool -genkeypair -keystore "$ks" -alias "$alias_name" \
+              -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass "$store_pass" -keypass "$key_pass" \
+              -dname "CN=VoltSWF CI, OU=Emulator, O=VoltSWF, C=US"
+            echo "::warning::No persistent VOLTSWF_* signing secrets found. This release installs, but later APKs will need the same signing key to update it in place."
+          fi
+          echo "::add-mask::$store_pass"
+          echo "::add-mask::$key_pass"
+          {
+            echo "VOLTSWF_KEYSTORE=$ks"
+            echo "VOLTSWF_STORE_PASSWORD=$store_pass"
+            echo "VOLTSWF_KEY_ALIAS=$alias_name"
+            echo "VOLTSWF_KEY_PASSWORD=$key_pass"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Debug and Release APKs
         env:
           SKIP_RUST_BUILD: "1"
         run: |
-          gradle assembleDebug --no-daemon --stacktrace
+          gradle assembleDebug assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APKs
+        run: |
+          set -euo pipefail
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            test -s "$apk" || { echo "Missing APK: $apk"; exit 1; }
+            "$apksigner" verify --verbose "$apk"
+            ls -lh "$apk"
+          done
 
       - name: Upload VoltSWF APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VoltSWF-Android-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: voltswf-apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-apk
+    if: needs.build-apk.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: voltswf-apks
+          path: apks
+
+      - name: Create release with APKs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ format('build-{0}', github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          name: VoltSWF Android build ${{ github.run_number }}
+          files: apks/**/*.apk
+          generate_release_notes: true

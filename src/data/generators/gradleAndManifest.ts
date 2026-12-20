@@ -92,7 +92,8 @@ android {
         applicationId = "${pkg}"
         minSdk = ${meta.minSdk}
         targetSdk = ${meta.targetSdk}
-        versionCode = ${meta.versionCode}
+        // Increment CI builds so each published APK remains installable as an upgrade.
+        versionCode = ${meta.versionCode} + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "${meta.versionName}"
 
         ndk {
@@ -254,7 +255,7 @@ dependencies {
     <application
         android:name=".VoltSwfApp"
         android:allowBackup="true"
-        android:backupRules="@xml/backup_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:extractNativeLibs="false"
         android:hardwareAccelerated="true"
         android:icon="@android:drawable/sym_def_app_icon"
@@ -369,7 +370,6 @@ dependencies {
     <include domain="file" path="sol_saves/" />
     <include domain="file" path="configs/" />
     <include domain="file" path="control_profiles/" />
-    <exclude domain="cache" path="." />
 </full-backup-content>
 `,
     },

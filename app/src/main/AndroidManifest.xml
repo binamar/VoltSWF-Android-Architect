@@ -17,7 +17,7 @@
     <application
         android:name=".VoltSwfApp"
         android:allowBackup="true"
-        android:backupRules="@xml/backup_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:extractNativeLibs="false"
         android:hardwareAccelerated="true"
         android:icon="@android:drawable/sym_def_app_icon"

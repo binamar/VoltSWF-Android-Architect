@@ -13,11 +13,10 @@ crate-type = ["staticlib", "rlib"]
 ruffle_core = { git = "https://github.com/ruffle-rs/ruffle.git", tag = "nightly-2025-01-15", features = ["audio", "lzma"] }
 ruffle_render_wgpu = { git = "https://github.com/ruffle-rs/ruffle.git", tag = "nightly-2025-01-15" }
 ruffle_render = { git = "https://github.com/ruffle-rs/ruffle.git", tag = "nightly-2025-01-15" }
-ruffle_common = { git = "https://github.com/ruffle-rs/ruffle.git", tag = "nightly-2025-01-15" }
 swf = { git = "https://github.com/ruffle-rs/ruffle.git", tag = "nightly-2025-01-15" }
 
 # GPU backend matching Ruffle's wgpu dependency
-wgpu = { version = "23", features = ["vulkan", "gles"] }
+wgpu = "23"
 raw-window-handle = "0.6"
 
 # Concurrency, archives, serialization & logging

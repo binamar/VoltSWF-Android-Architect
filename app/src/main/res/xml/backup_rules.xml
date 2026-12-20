@@ -3,5 +3,4 @@
     <include domain="file" path="sol_saves/" />
     <include domain="file" path="configs/" />
     <include domain="file" path="control_profiles/" />
-    <exclude domain="cache" path="." />
 </full-backup-content>

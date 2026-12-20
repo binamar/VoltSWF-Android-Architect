@@ -26,8 +26,8 @@ EOF
 fi
 
 bash "$ROOT_DIR/scripts/build-native.sh"
-./gradlew assembleRelease
+gradle assembleRelease --no-daemon --stacktrace
 
 APK_OUT="$ROOT_DIR/app/build/outputs/apk/release/app-release.apk"
 echo "==> Signed standalone APK built at: $APK_OUT"
-apksigner verify --verbose "$APK_OUT" || true
+apksigner verify --verbose "$APK_OUT"

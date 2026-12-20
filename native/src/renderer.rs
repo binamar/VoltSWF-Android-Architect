@@ -1,5 +1,4 @@
 use std::ffi::c_void;
-use std::num::NonZeroIsize;
 use std::sync::Arc;
 
 use raw_window_handle::{
@@ -106,9 +105,9 @@ impl AndroidSurfaceState {
             ..Default::default()
         });
 
-        let nn = NonZeroIsize::new(anw_ptr as isize)
+        let nn = std::ptr::NonNull::new(anw_ptr)
             .ok_or_else(|| "Null ANativeWindow pointer".to_string())?;
-        let raw_win = RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(nn.cast()));
+        let raw_win = RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(nn));
         let raw_disp = RawDisplayHandle::Android(AndroidDisplayHandle::new());
 
         // SAFETY: ANativeWindow_acquire is held by C++ NativeSession for the lifetime of the surface.

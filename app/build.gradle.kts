@@ -23,7 +23,8 @@ android {
         applicationId = "org.voltswf.emulator"
         minSdk = 26
         targetSdk = 35
-        versionCode = 100
+        // Preserve upgradeability across CI releases; prior build-7 used versionCode 107.
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "1.0.0"
 
         ndk {
