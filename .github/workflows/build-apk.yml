@@ -45,7 +45,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libclang-dev clang ninja-build
-          cargo install cargo-ndk --locked
+          cargo install cargo-ndk --version 3.5.4 --locked
 
       - name: Cache Cargo registry & targets
         uses: actions/cache@v4
