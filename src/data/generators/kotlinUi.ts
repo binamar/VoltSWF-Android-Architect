@@ -1,638 +1,72 @@
 import { ProjectFile, ProjectMetadata } from '../../types/project';
 
+const SYNCED_FILES: ProjectFile[] = [
+  {
+    "path": "app/src/main/java/org/voltswf/emulator/ui/theme/Theme.kt",
+    "category": "kotlin-ui",
+    "language": "kotlin",
+    "summary": "Jetpack Compose Material 3 dark palette.",
+    "content": "package org.voltswf.emulator.ui.theme\n\nimport androidx.compose.material3.MaterialTheme\nimport androidx.compose.material3.darkColorScheme\nimport androidx.compose.runtime.Composable\nimport androidx.compose.ui.graphics.Color\n\nprivate val VoltDarkColors = darkColorScheme(\n    primary = Color(0xFFD97706),\n    onPrimary = Color(0xFF0B0E14),\n    background = Color(0xFF0B0E14),\n    surface = Color(0xFF111620),\n    surfaceVariant = Color(0xFF171D29),\n    onBackground = Color(0xFFE6EAF2),\n    onSurface = Color(0xFFE6EAF2),\n    outline = Color(0xFF232B3A)\n)\n\n@Composable\nfun VoltSwfTheme(content: @Composable () -> Unit) {\n    MaterialTheme(colorScheme = VoltDarkColors, content = content)\n}\n"
+  },
+  {
+    "path": "app/src/main/java/org/voltswf/emulator/ui/MainActivity.kt",
+    "category": "kotlin-ui",
+    "language": "kotlin",
+    "summary": "Launcher Compose Navigation host with SAF folder scan, single SWF picker, and ACTION_VIEW handling.",
+    "content": "package org.voltswf.emulator.ui\n\nimport android.content.Intent\nimport android.net.Uri\nimport android.os.Bundle\nimport androidx.activity.ComponentActivity\nimport androidx.activity.compose.rememberLauncherForActivityResult\nimport androidx.activity.compose.setContent\nimport androidx.activity.result.contract.ActivityResultContracts\nimport androidx.compose.foundation.layout.padding\nimport androidx.compose.material.icons.Icons\nimport androidx.compose.material.icons.filled.Folder\nimport androidx.compose.material.icons.filled.Gamepad\nimport androidx.compose.material.icons.filled.Save\nimport androidx.compose.material.icons.filled.Tune\nimport androidx.compose.material3.*\nimport androidx.compose.runtime.*\nimport androidx.compose.ui.Modifier\nimport androidx.documentfile.provider.DocumentFile\nimport org.voltswf.emulator.VoltSwfApp\nimport org.voltswf.emulator.emulator.EmulatorActivity\nimport org.voltswf.emulator.model.GameEntry\nimport org.voltswf.emulator.ui.screens.ControlEditorScreen\nimport org.voltswf.emulator.ui.screens.DeepEngineSettingsScreen\nimport org.voltswf.emulator.ui.screens.LibraryScreen\nimport org.voltswf.emulator.ui.screens.SaveManagerScreen\nimport org.voltswf.emulator.ui.theme.VoltSwfTheme\nimport java.util.UUID\n\nclass MainActivity : ComponentActivity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        val app = application as VoltSwfApp\n\n        // Immediately launch external SWF/SPL opened via File Manager ACTION_VIEW intent\n        if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {\n            launchDirectUri(intent.data!!)\n        }\n\n        setContent {\n            VoltSwfTheme {\n                var selectedTab by remember { mutableIntStateOf(0) }\n                var games by remember { mutableStateOf(app.libraryRepository.loadGames()) }\n                var config by remember { mutableStateOf(app.libraryRepository.loadGlobalConfig()) }\n                var profiles by remember { mutableStateOf(app.controlProfileStore.loadAll()) }\n\n                val safTreeLauncher = rememberLauncherForActivityResult(\n                    contract = ActivityResultContracts.OpenDocumentTree()\n                ) { uri ->\n                    if (uri != null) {\n                        contentResolver.takePersistableUriPermission(\n                            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION\n                        )\n                        app.libraryRepository.scanSafFolder(uri)\n                        games = app.libraryRepository.loadGames()\n                    }\n                }\n\n                val singleFileLauncher = rememberLauncherForActivityResult(\n                    contract = ActivityResultContracts.OpenDocument()\n                ) { uri ->\n                    if (uri != null) {\n                        runCatching {\n                            contentResolver.takePersistableUriPermission(\n                                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION\n                            )\n                        }\n                        launchDirectUri(uri)\n                    }\n                }\n\n                Scaffold(\n                    bottomBar = {\n                        NavigationBar {\n                            NavigationBarItem(\n                                selected = selectedTab == 0,\n                                onClick = { selectedTab = 0 },\n                                icon = { Icon(Icons.Default.Folder, contentDescription = \"Library\") },\n                                label = { Text(\"Library\") }\n                            )\n                            NavigationBarItem(\n                                selected = selectedTab == 1,\n                                onClick = { selectedTab = 1 },\n                                icon = { Icon(Icons.Default.Tune, contentDescription = \"Engine\") },\n                                label = { Text(\"Engine\") }\n                            )\n                            NavigationBarItem(\n                                selected = selectedTab == 2,\n                                onClick = { selectedTab = 2 },\n                                icon = { Icon(Icons.Default.Gamepad, contentDescription = \"Controls\") },\n                                label = { Text(\"Controls\") }\n                            )\n                            NavigationBarItem(\n                                selected = selectedTab == 3,\n                                onClick = { selectedTab = 3 },\n                                icon = { Icon(Icons.Default.Save, contentDescription = \"Saves\") },\n                                label = { Text(\"Saves\") }\n                            )\n                        }\n                    }\n                ) { padding ->\n                    val mod = Modifier.padding(padding)\n                    when (selectedTab) {\n                        0 -> LibraryScreen(\n                            games = games,\n                            modifier = mod,\n                            onScanFolder = { safTreeLauncher.launch(null) },\n                            onOpenSingleFile = { singleFileLauncher.launch(arrayOf(\"*/*\")) },\n                            onLaunchGame = { game: GameEntry ->\n                                val i = Intent(this@MainActivity, EmulatorActivity::class.java).apply {\n                                    putExtra(\"game_id\", game.id)\n                                    putExtra(\"file_uri\", game.fileUri)\n                                    putExtra(\"file_name\", game.fileName)\n                                    putExtra(\"profile_id\", game.controlProfileId)\n                                }\n                                startActivity(i)\n                            }\n                        )\n                        1 -> DeepEngineSettingsScreen(\n                            config = config,\n                            modifier = mod,\n                            onConfigChange = { next ->\n                                config = next\n                                app.libraryRepository.saveGlobalConfig(next)\n                            }\n                        )\n                        2 -> ControlEditorScreen(\n                            profiles = profiles,\n                            modifier = mod,\n                            onProfilesChange = { next ->\n                                profiles = next\n                                app.controlProfileStore.saveAll(next)\n                            }\n                        )\n                        3 -> SaveManagerScreen(\n                            games = games,\n                            saveStateManager = app.saveStateManager,\n                            modifier = mod\n                        )\n                    }\n                }\n            }\n        }\n    }\n\n    private fun launchDirectUri(uri: Uri) {\n        val docName = DocumentFile.fromSingleUri(this, uri)?.name ?: \"game.swf\"\n        val i = Intent(this, EmulatorActivity::class.java).apply {\n            putExtra(\"game_id\", UUID.nameUUIDFromBytes(uri.toString().toByteArray()).toString())\n            putExtra(\"file_uri\", uri.toString())\n            putExtra(\"file_name\", docName)\n            putExtra(\"profile_id\", \"arcade_platformer\")\n            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)\n        }\n        startActivity(i)\n    }\n}\n"
+  },
+  {
+    "path": "app/src/main/java/org/voltswf/emulator/ui/screens/LibraryScreen.kt",
+    "category": "kotlin-ui",
+    "language": "kotlin",
+    "summary": "Offline SWF/SPL/ZIP Game Library with Open SWF and Scan Folder actions.",
+    "content": "package org.voltswf.emulator.ui.screens\n\nimport androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.lazy.LazyColumn\nimport androidx.compose.foundation.lazy.items\nimport androidx.compose.material3.*\nimport androidx.compose.runtime.*\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.unit.dp\nimport org.voltswf.emulator.model.GameEntry\n\n@Composable\nfun LibraryScreen(\n    games: List<GameEntry>,\n    modifier: Modifier = Modifier,\n    onScanFolder: () -> Unit,\n    onOpenSingleFile: () -> Unit,\n    onLaunchGame: (GameEntry) -> Unit\n) {\n    var query by remember { mutableStateOf(\"\") }\n    val filtered = remember(games, query) {\n        if (query.isBlank()) games\n        else games.filter { it.title.contains(query, true) || it.tags.any { t -> t.contains(query, true) } }\n    }\n\n    Column(modifier = modifier.fillMaxSize().padding(16.dp)) {\n        Row(\n            modifier = Modifier.fillMaxWidth(),\n            horizontalArrangement = Arrangement.SpaceBetween\n        ) {\n            Text(\"Game Library\", style = MaterialTheme.typography.headlineSmall)\n            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {\n                OutlinedButton(onClick = onOpenSingleFile) { Text(\"Open SWF\") }\n                Button(onClick = onScanFolder) { Text(\"Scan Folder\") }\n            }\n        }\n        Spacer(Modifier.height(12.dp))\n        OutlinedTextField(\n            value = query,\n            onValueChange = { query = it },\n            placeholder = { Text(\"Search SWF, SPL, ZIP or tags\") },\n            modifier = Modifier.fillMaxWidth(),\n            singleLine = true\n        )\n        Spacer(Modifier.height(12.dp))\n        if (filtered.isEmpty()) {\n            Text(\"Tap Open SWF to play a game immediately, or Scan Folder to index your offline Flash library.\")\n        } else {\n            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {\n                items(filtered, key = { it.id }) { game ->\n                    Card(onClick = { onLaunchGame(game) }, modifier = Modifier.fillMaxWidth()) {\n                        Column(modifier = Modifier.padding(14.dp)) {\n                            Text(game.title, style = MaterialTheme.typography.titleMedium)\n                            Text(\n                                \"${game.format} · ${game.sizeBytes / 1024} KB · ${game.playTimeSeconds / 60} min played\",\n                                style = MaterialTheme.typography.bodySmall\n                            )\n                        }\n                    }\n                }\n            }\n        }\n    }\n}\n"
+  },
+  {
+    "path": "app/src/main/java/org/voltswf/emulator/ui/screens/DeepEngineSettingsScreen.kt",
+    "category": "kotlin-ui",
+    "language": "kotlin",
+    "summary": "Compose UI exposing all Deep Engine Settings parameters and preset profiles.",
+    "content": "package org.voltswf.emulator.ui.screens\n\nimport androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.rememberScrollState\nimport androidx.compose.foundation.verticalScroll\nimport androidx.compose.material3.*\nimport androidx.compose.runtime.Composable\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.unit.dp\nimport org.voltswf.emulator.model.EngineConfig\n\n@Composable\nfun DeepEngineSettingsScreen(\n    config: EngineConfig,\n    modifier: Modifier = Modifier,\n    onConfigChange: (EngineConfig) -> Unit\n) {\n    Column(\n        modifier = modifier\n            .fillMaxSize()\n            .verticalScroll(rememberScrollState())\n            .padding(16.dp),\n        verticalArrangement = Arrangement.spacedBy(14.dp)\n    ) {\n        Text(\"Deep Engine Settings\", style = MaterialTheme.typography.headlineSmall)\n\n        // Preset selector row\n        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {\n            OutlinedButton(onClick = { onConfigChange(EngineConfig.maxPerformance()) }) { Text(\"Max Perf\") }\n            OutlinedButton(onClick = { onConfigChange(EngineConfig.maxCompatibility()) }) { Text(\"Max Compat\") }\n            OutlinedButton(onClick = { onConfigChange(EngineConfig.batterySaver()) }) { Text(\"Battery\") }\n        }\n\n        HorizontalDivider()\n        Text(\"Graphics Backend: ${config.graphicsBackend.uppercase()}\")\n        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {\n            listOf(\"vulkan\", \"gles32\", \"gles20\", \"software\").forEach { b ->\n                FilterChip(\n                    selected = config.graphicsBackend == b,\n                    onClick = { onConfigChange(config.copy(profile = \"custom\", graphicsBackend = b)) },\n                    label = { Text(b.uppercase()) }\n                )\n            }\n        }\n\n        Text(\"Resolution Scale: ${\"%.2f\".format(config.resolutionScale)}x\")\n        Slider(\n            value = config.resolutionScale,\n            onValueChange = { onConfigChange(config.copy(profile = \"custom\", resolutionScale = it)) },\n            valueRange = 0.5f..4.0f\n        )\n\n        Text(\"Speed Multiplier: ${\"%.2f\".format(config.speedMultiplier)}x\")\n        Slider(\n            value = config.speedMultiplier,\n            onValueChange = { onConfigChange(config.copy(profile = \"custom\", speedMultiplier = it)) },\n            valueRange = 0.25f..5.0f\n        )\n\n        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {\n            Text(\"VSync\")\n            Switch(\n                checked = config.vsyncEnabled,\n                onCheckedChange = { onConfigChange(config.copy(profile = \"custom\", vsyncEnabled = it)) }\n            )\n        }\n\n        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {\n            Text(\"Multi-threading (Affinity ${config.cpuCoreAffinityMask})\")\n            Switch(\n                checked = config.multiThreadingEnabled,\n                onCheckedChange = { onConfigChange(config.copy(profile = \"custom\", multiThreadingEnabled = it)) }\n            )\n        }\n\n        Text(\"Audio Backend: ${config.audioBackend.uppercase()} · ${config.sampleRateHz} Hz · ${config.bufferSizeFrames} frames\")\n        Slider(\n            value = config.bufferSizeFrames.toFloat(),\n            onValueChange = { onConfigChange(config.copy(profile = \"custom\", bufferSizeFrames = it.toInt())) },\n            valueRange = 64f..2048f\n        )\n    }\n}\n"
+  },
+  {
+    "path": "app/src/main/java/org/voltswf/emulator/ui/screens/ControlEditorScreen.kt",
+    "category": "kotlin-ui",
+    "language": "kotlin",
+    "summary": "Live drag-and-drop freeform layout canvas with density-accurate centering.",
+    "content": "package org.voltswf.emulator.ui.screens\n\nimport androidx.compose.foundation.background\nimport androidx.compose.foundation.gestures.detectDragGestures\nimport androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.shape.CircleShape\nimport androidx.compose.foundation.shape.RoundedCornerShape\nimport androidx.compose.material3.*\nimport androidx.compose.runtime.*\nimport androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.draw.alpha\nimport androidx.compose.ui.draw.rotate\nimport androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.input.pointer.pointerInput\nimport androidx.compose.ui.layout.onSizeChanged\nimport androidx.compose.ui.platform.LocalDensity\nimport androidx.compose.ui.unit.IntOffset\nimport androidx.compose.ui.unit.IntSize\nimport androidx.compose.ui.unit.dp\nimport org.voltswf.emulator.model.ControlProfile\nimport kotlin.math.roundToInt\n\n@Composable\nfun ControlEditorScreen(\n    profiles: List<ControlProfile>,\n    modifier: Modifier = Modifier,\n    onProfilesChange: (List<ControlProfile>) -> Unit\n) {\n    var activeIndex by remember { mutableIntStateOf(0) }\n    var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }\n    val density = LocalDensity.current\n    val active = profiles.getOrNull(activeIndex) ?: return\n\n    Column(modifier = modifier.fillMaxSize().padding(16.dp)) {\n        Text(\"Freeform Control Editor — ${active.name}\", style = MaterialTheme.typography.titleLarge)\n        Spacer(Modifier.height(10.dp))\n        Box(\n            modifier = Modifier\n                .fillMaxWidth()\n                .weight(1f)\n                .background(Color(0xFF0E131D), RoundedCornerShape(10.dp))\n                .onSizeChanged { canvasSize = it }\n        ) {\n            active.elements.forEachIndexed { idx, el ->\n                val shape = when (el.shape) {\n                    \"square\" -> RoundedCornerShape(4.dp)\n                    \"rounded\" -> RoundedCornerShape(12.dp)\n                    else -> CircleShape\n                }\n                val halfPx = with(density) { (el.sizeDp.dp.toPx()) / 2f }\n\n                Box(\n                    contentAlignment = Alignment.Center,\n                    modifier = Modifier\n                        .offset {\n                            IntOffset(\n                                ((el.xPercent / 100f) * canvasSize.width - halfPx).roundToInt(),\n                                ((el.yPercent / 100f) * canvasSize.height - halfPx).roundToInt()\n                            )\n                        }\n                        .size(el.sizeDp.dp)\n                        .rotate(el.rotationDeg)\n                        .alpha(el.opacity)\n                        .background(Color(android.graphics.Color.parseColor(el.colorHex)), shape)\n                        .pointerInput(el.id, canvasSize) {\n                            detectDragGestures { change, drag ->\n                                change.consume()\n                                val nx = (el.xPercent + (drag.x / canvasSize.width) * 100f).coerceIn(5f, 95f)\n                                val ny = (el.yPercent + (drag.y / canvasSize.height) * 100f).coerceIn(5f, 95f)\n                                val nextElements = active.elements.toMutableList()\n                                nextElements[idx] = el.copy(xPercent = nx, yPercent = ny)\n                                val nextProfiles = profiles.toMutableList()\n                                nextProfiles[activeIndex] = active.copy(elements = nextElements)\n                                onProfilesChange(nextProfiles)\n                            }\n                        }\n                ) {\n                    Text(el.label, color = Color.White, style = MaterialTheme.typography.labelSmall)\n                }\n            }\n        }\n    }\n}\n"
+  },
+  {
+    "path": "app/src/main/java/org/voltswf/emulator/ui/screens/SaveManagerScreen.kt",
+    "category": "kotlin-ui",
+    "language": "kotlin",
+    "summary": "Manager UI for Flash .sol SharedObjects and .vsf state snapshots.",
+    "content": "package org.voltswf.emulator.ui.screens\n\nimport androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.lazy.LazyColumn\nimport androidx.compose.foundation.lazy.items\nimport androidx.compose.material3.*\nimport androidx.compose.runtime.*\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.platform.LocalContext\nimport androidx.compose.ui.unit.dp\nimport org.voltswf.emulator.model.GameEntry\nimport org.voltswf.emulator.storage.SaveStateManager\nimport java.io.File\n\n@Composable\nfun SaveManagerScreen(\n    games: List<GameEntry>,\n    saveStateManager: SaveStateManager,\n    modifier: Modifier = Modifier\n) {\n    val ctx = LocalContext.current\n    var status by remember { mutableStateOf(\"\") }\n\n    Column(modifier = modifier.fillMaxSize().padding(16.dp)) {\n        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {\n            Text(\"SharedObject (.sol) & Snapshots\", style = MaterialTheme.typography.titleLarge)\n            Button(onClick = {\n                val out = File(ctx.cacheDir, \"exports/voltswf_saves_backup.zip\").apply { parentFile?.mkdirs() }\n                saveStateManager.backupAllToZip(out)\n                status = \"Backup saved: ${out.name}\"\n            }) { Text(\"Backup All\") }\n        }\n        if (status.isNotEmpty()) {\n            Spacer(Modifier.height(6.dp))\n            Text(status, style = MaterialTheme.typography.bodySmall)\n        }\n        Spacer(Modifier.height(12.dp))\n        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {\n            items(games, key = { it.id }) { g ->\n                val saves = remember(g.id) { saveStateManager.listGameSaves(g.id) }\n                Card(modifier = Modifier.fillMaxWidth()) {\n                    Column(modifier = Modifier.padding(14.dp)) {\n                        Text(g.title, style = MaterialTheme.typography.titleMedium)\n                        Text(\"${saves.size} save object(s) stored offline\", style = MaterialTheme.typography.bodySmall)\n                    }\n                }\n            }\n        }\n    }\n}\n"
+  },
+  {
+    "path": "app/src/main/java/org/voltswf/emulator/ui/screens/DebugOverlayHud.kt",
+    "category": "kotlin-ui",
+    "language": "kotlin",
+    "summary": "Toggleable real-time HUD showing FPS, Frame Time, RAM, AVM version, and AS logs.",
+    "content": "package org.voltswf.emulator.ui.screens\n\nimport androidx.compose.foundation.background\nimport androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.lazy.LazyColumn\nimport androidx.compose.foundation.lazy.items\nimport androidx.compose.foundation.shape.RoundedCornerShape\nimport androidx.compose.material3.*\nimport androidx.compose.runtime.*\nimport androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.unit.dp\nimport org.voltswf.emulator.model.ConsoleLogEntry\nimport org.voltswf.emulator.model.DebugTelemetry\n\n@Composable\nfun DebugOverlayHud(\n    visible: Boolean,\n    telemetry: DebugTelemetry,\n    logs: List<ConsoleLogEntry>,\n    crashBanner: String?,\n    onToggleHud: () -> Unit,\n    onSaveState: () -> Unit,\n    onLoadState: () -> Unit,\n    onExit: () -> Unit\n) {\n    var showConsole by remember { mutableStateOf(false) }\n\n    Box(modifier = Modifier.fillMaxSize().padding(12.dp)) {\n        if (visible) {\n            Row(\n                modifier = Modifier\n                    .align(Alignment.TopStart)\n                    .background(Color(0xC00B0E14), RoundedCornerShape(8.dp))\n                    .padding(horizontal = 10.dp, vertical = 6.dp),\n                horizontalArrangement = Arrangement.spacedBy(12.dp)\n            ) {\n                Text(\"${\"%.1f\".format(telemetry.fps)} FPS\", color = Color(0xFFF59E0B))\n                Text(\"${\"%.2f\".format(telemetry.frameTimeMs)} ms\", color = Color.White)\n                Text(\"${\"%.0f\".format(telemetry.ramMb)} MB\", color = Color.LightGray)\n                Text(telemetry.avmVersion, color = Color.LightGray)\n                Text(telemetry.backendActive, color = Color.LightGray)\n            }\n        }\n\n        Row(\n            modifier = Modifier.align(Alignment.TopEnd),\n            horizontalArrangement = Arrangement.spacedBy(6.dp)\n        ) {\n            TextButton(onClick = onSaveState) { Text(\"Save\") }\n            TextButton(onClick = onLoadState) { Text(\"Load\") }\n            TextButton(onClick = { showConsole = !showConsole }) { Text(\"Log\") }\n            TextButton(onClick = onToggleHud) { Text(\"HUD\") }\n            TextButton(onClick = onExit) { Text(\"Exit\") }\n        }\n\n        if (showConsole) {\n            LazyColumn(\n                modifier = Modifier\n                    .align(Alignment.BottomCenter)\n                    .fillMaxWidth()\n                    .height(140.dp)\n                    .background(Color(0xE60B0E14), RoundedCornerShape(8.dp))\n                    .padding(8.dp)\n            ) {\n                items(logs) { log ->\n                    Text(\"[${log.level}] ${log.source}: ${log.message}\", color = Color(0xFFCBD5E1))\n                }\n            }\n        }\n\n        if (crashBanner != null) {\n            AlertDialog(\n                onDismissRequest = onExit,\n                title = { Text(\"Runtime Recovery\") },\n                text = { Text(crashBanner) },\n                confirmButton = { Button(onClick = onExit) { Text(\"Return to Library\") } }\n            )\n        }\n    }\n}\n"
+  },
+  {
+    "path": "app/src/main/java/org/voltswf/emulator/ui/components/VirtualControllerOverlay.kt",
+    "category": "kotlin-ui",
+    "language": "kotlin",
+    "summary": "Multi-touch Compose overlay with real 4-way D-Pad/joystick deadzone and touchpad cursor.",
+    "content": "package org.voltswf.emulator.ui.components\n\nimport android.view.KeyEvent\nimport androidx.compose.foundation.background\nimport androidx.compose.foundation.gestures.awaitEachGesture\nimport androidx.compose.foundation.gestures.awaitFirstDown\nimport androidx.compose.foundation.gestures.detectDragGestures\nimport androidx.compose.foundation.gestures.waitForUpOrCancellation\nimport androidx.compose.foundation.layout.*\nimport androidx.compose.foundation.shape.CircleShape\nimport androidx.compose.foundation.shape.RoundedCornerShape\nimport androidx.compose.material3.Text\nimport androidx.compose.runtime.*\nimport androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.draw.alpha\nimport androidx.compose.ui.draw.rotate\nimport androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.input.pointer.pointerInput\nimport androidx.compose.ui.layout.onSizeChanged\nimport androidx.compose.ui.platform.LocalDensity\nimport androidx.compose.ui.unit.IntOffset\nimport androidx.compose.ui.unit.IntSize\nimport androidx.compose.ui.unit.dp\nimport org.voltswf.emulator.model.ControlProfile\nimport kotlin.math.roundToInt\n\n@Composable\nfun VirtualControllerOverlay(\n    profile: ControlProfile,\n    onTrigger: (String, String, String, List<String>, Boolean, Int, Boolean) -> Unit,\n    onTouchpadDelta: (Float, Float) -> Unit,\n    onDirectionKey: (Int, Boolean) -> Unit\n) {\n    var size by remember { mutableStateOf(IntSize(1, 1)) }\n    val density = LocalDensity.current\n\n    Box(modifier = Modifier.fillMaxSize().onSizeChanged { size = it }) {\n        profile.elements.forEach { el ->\n            val shape = when (el.shape) {\n                \"square\" -> RoundedCornerShape(6.dp)\n                \"rounded\" -> RoundedCornerShape(14.dp)\n                else -> CircleShape\n            }\n            val sizePx = with(density) { el.sizeDp.dp.toPx() }\n            val halfPx = sizePx / 2f\n\n            Box(\n                contentAlignment = Alignment.Center,\n                modifier = Modifier\n                    .offset {\n                        IntOffset(\n                            ((el.xPercent / 100f) * size.width - halfPx).roundToInt(),\n                            ((el.yPercent / 100f) * size.height - halfPx).roundToInt()\n                        )\n                    }\n                    .size(el.sizeDp.dp)\n                    .rotate(el.rotationDeg)\n                    .alpha(el.opacity)\n                    .background(Color(android.graphics.Color.parseColor(el.colorHex)), shape)\n                    .pointerInput(el.id, sizePx) {\n                        when (el.type) {\n                            \"touchpad\" -> {\n                                var absX = 512f\n                                var absY = 288f\n                                detectDragGestures { change, drag ->\n                                    change.consume()\n                                    absX = (absX + drag.x * profile.touchpadSensitivity).coerceIn(0f, 1920f)\n                                    absY = (absY + drag.y * profile.touchpadSensitivity).coerceIn(0f, 1080f)\n                                    onTouchpadDelta(absX, absY)\n                                }\n                            }\n                            \"dpad\", \"joystick\" -> {\n                                awaitEachGesture {\n                                    val down = awaitFirstDown(requireUnconsumed = false)\n                                    var prevUp = false\n                                    var prevDown = false\n                                    var prevLeft = false\n                                    var prevRight = false\n                                    fun updateDirs(x: Float, y: Float) {\n                                        val nx = ((x - halfPx) / halfPx).coerceIn(-1f, 1f)\n                                        val ny = ((y - halfPx) / halfPx).coerceIn(-1f, 1f)\n                                        val dz = el.deadzone.coerceIn(0.05f, 0.5f)\n                                        val u = ny < -dz\n                                        val d = ny > dz\n                                        val l = nx < -dz\n                                        val r = nx > dz\n                                        if (u != prevUp) { onDirectionKey(KeyEvent.KEYCODE_DPAD_UP, u); prevUp = u }\n                                        if (d != prevDown) { onDirectionKey(KeyEvent.KEYCODE_DPAD_DOWN, d); prevDown = d }\n                                        if (l != prevLeft) { onDirectionKey(KeyEvent.KEYCODE_DPAD_LEFT, l); prevLeft = l }\n                                        if (r != prevRight) { onDirectionKey(KeyEvent.KEYCODE_DPAD_RIGHT, r); prevRight = r }\n                                    }\n                                    updateDirs(down.position.x, down.position.y)\n                                    while (true) {\n                                        val ev = awaitPointerEvent()\n                                        val p = ev.changes.firstOrNull { it.id == down.id } ?: break\n                                        if (!p.pressed) break\n                                        p.consume()\n                                        updateDirs(p.position.x, p.position.y)\n                                    }\n                                    if (prevUp) onDirectionKey(KeyEvent.KEYCODE_DPAD_UP, false)\n                                    if (prevDown) onDirectionKey(KeyEvent.KEYCODE_DPAD_DOWN, false)\n                                    if (prevLeft) onDirectionKey(KeyEvent.KEYCODE_DPAD_LEFT, false)\n                                    if (prevRight) onDirectionKey(KeyEvent.KEYCODE_DPAD_RIGHT, false)\n                                }\n                            }\n                            else -> {\n                                awaitEachGesture {\n                                    awaitFirstDown(requireUnconsumed = false)\n                                    onTrigger(el.id, el.bindType, el.primaryKey, el.macroKeys, el.turboEnabled, el.turboRateHz, true)\n                                    waitForUpOrCancellation()\n                                    onTrigger(el.id, el.bindType, el.primaryKey, el.macroKeys, el.turboEnabled, el.turboRateHz, false)\n                                }\n                            }\n                        }\n                    }\n            ) {\n                Text(el.label, color = Color.White)\n            }\n        }\n    }\n}\n"
+  }
+];
+
 export function generateKotlinUi(meta: ProjectMetadata): ProjectFile[] {
-  const pkg = meta.packageName;
-  const basePath = `app/src/main/java/${pkg.replace(/\./g, '/')}/ui`;
-
-  return [
-    {
-      path: `${basePath}/theme/Theme.kt`,
-      category: 'kotlin-ui',
-      language: 'kotlin',
-      summary: 'Jetpack Compose Material 3 dark palette matching the VoltSWF engineering aesthetic.',
-      content: `package ${pkg}.ui.theme
-
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
-
-private val VoltDarkColors = darkColorScheme(
-    primary = Color(0xFFD97706),
-    onPrimary = Color(0xFF0B0E14),
-    background = Color(0xFF0B0E14),
-    surface = Color(0xFF111620),
-    surfaceVariant = Color(0xFF171D29),
-    onBackground = Color(0xFFE6EAF2),
-    onSurface = Color(0xFFE6EAF2),
-    outline = Color(0xFF232B3A)
-)
-
-@Composable
-fun VoltSwfTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = VoltDarkColors, content = content)
-}
-`,
-    },
-    {
-      path: `${basePath}/MainActivity.kt`,
-      category: 'kotlin-ui',
-      language: 'kotlin',
-      summary: 'Launcher Compose Navigation host wiring SAF folder picker, Library, Engine Settings, Controls, and Saves.',
-      content: `package ${pkg}.ui
-
-import android.content.Intent
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Gamepad
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import ${pkg}.VoltSwfApp
-import ${pkg}.emulator.EmulatorActivity
-import ${pkg}.model.GameEntry
-import ${pkg}.ui.screens.ControlEditorScreen
-import ${pkg}.ui.screens.DeepEngineSettingsScreen
-import ${pkg}.ui.screens.LibraryScreen
-import ${pkg}.ui.screens.SaveManagerScreen
-import ${pkg}.ui.theme.VoltSwfTheme
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val app = application as VoltSwfApp
-
-        setContent {
-            VoltSwfTheme {
-                var selectedTab by remember { mutableIntStateOf(0) }
-                var games by remember { mutableStateOf(app.libraryRepository.loadGames()) }
-                var config by remember { mutableStateOf(app.libraryRepository.loadGlobalConfig()) }
-                var profiles by remember { mutableStateOf(app.controlProfileStore.loadAll()) }
-
-                val safTreeLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.OpenDocumentTree()
-                ) { uri ->
-                    if (uri != null) {
-                        contentResolver.takePersistableUriPermission(
-                            uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        )
-                        app.libraryRepository.scanSafFolder(uri)
-                        games = app.libraryRepository.loadGames()
-                    }
-                }
-
-                Scaffold(
-                    bottomBar = {
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = selectedTab == 0,
-                                onClick = { selectedTab = 0 },
-                                icon = { Icon(Icons.Default.Folder, contentDescription = "Library") },
-                                label = { Text("Library") }
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 1,
-                                onClick = { selectedTab = 1 },
-                                icon = { Icon(Icons.Default.Tune, contentDescription = "Engine") },
-                                label = { Text("Engine") }
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 2,
-                                onClick = { selectedTab = 2 },
-                                icon = { Icon(Icons.Default.Gamepad, contentDescription = "Controls") },
-                                label = { Text("Controls") }
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 3,
-                                onClick = { selectedTab = 3 },
-                                icon = { Icon(Icons.Default.Save, contentDescription = "Saves") },
-                                label = { Text("Saves") }
-                            )
-                        }
-                    }
-                ) { padding ->
-                    val mod = Modifier.padding(padding)
-                    when (selectedTab) {
-                        0 -> LibraryScreen(
-                            games = games,
-                            modifier = mod,
-                            onScanFolder = { safTreeLauncher.launch(null) },
-                            onLaunchGame = { game: GameEntry ->
-                                val i = Intent(this@MainActivity, EmulatorActivity::class.java).apply {
-                                    putExtra("game_id", game.id)
-                                    putExtra("file_uri", game.fileUri)
-                                    putExtra("file_name", game.fileName)
-                                    putExtra("profile_id", game.controlProfileId)
-                                }
-                                startActivity(i)
-                            }
-                        )
-                        1 -> DeepEngineSettingsScreen(
-                            config = config,
-                            modifier = mod,
-                            onConfigChange = { next ->
-                                config = next
-                                app.libraryRepository.saveGlobalConfig(next)
-                            }
-                        )
-                        2 -> ControlEditorScreen(
-                            profiles = profiles,
-                            modifier = mod,
-                            onProfilesChange = { next ->
-                                profiles = next
-                                app.controlProfileStore.saveAll(next)
-                            }
-                        )
-                        3 -> SaveManagerScreen(
-                            games = games,
-                            saveStateManager = app.saveStateManager,
-                            modifier = mod
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-`,
-    },
-    {
-      path: `${basePath}/screens/LibraryScreen.kt`,
-      category: 'kotlin-ui',
-      language: 'kotlin',
-      summary: 'Offline SWF/SPL/ZIP Game Library screen with search, tag filters, and playtime tracking.',
-      content: `package ${pkg}.ui.screens
-
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import ${pkg}.model.GameEntry
-
-@Composable
-fun LibraryScreen(
-    games: List<GameEntry>,
-    modifier: Modifier = Modifier,
-    onScanFolder: () -> Unit,
-    onLaunchGame: (GameEntry) -> Unit
-) {
-    var query by remember { mutableStateOf("") }
-    val filtered = remember(games, query) {
-        if (query.isBlank()) games
-        else games.filter { it.title.contains(query, true) || it.tags.any { t -> t.contains(query, true) } }
-    }
-
-    Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Game Library", style = MaterialTheme.typography.headlineSmall)
-            Button(onClick = onScanFolder) { Text("Scan SAF Folder") }
-        }
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Search SWF, SPL, ZIP or tags") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-        Spacer(Modifier.height(12.dp))
-        if (filtered.isEmpty()) {
-            Text("No games indexed yet. Tap Scan SAF Folder to select your offline Flash directory.")
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filtered, key = { it.id }) { game ->
-                    Card(onClick = { onLaunchGame(game) }, modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Text(game.title, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "\${game.format} · \${game.sizeBytes / 1024} KB · \${game.playTimeSeconds / 60} min played",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-`,
-    },
-    {
-      path: `${basePath}/screens/DeepEngineSettingsScreen.kt`,
-      category: 'kotlin-ui',
-      language: 'kotlin',
-      summary: 'Compose UI exposing all Deep Engine Settings parameters and preset profiles.',
-      content: `package ${pkg}.ui.screens
-
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import ${pkg}.model.EngineConfig
-
-@Composable
-fun DeepEngineSettingsScreen(
-    config: EngineConfig,
-    modifier: Modifier = Modifier,
-    onConfigChange: (EngineConfig) -> Unit
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text("Deep Engine Settings", style = MaterialTheme.typography.headlineSmall)
-
-        // Preset selector row
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onConfigChange(EngineConfig.maxPerformance()) }) { Text("Max Perf") }
-            OutlinedButton(onClick = { onConfigChange(EngineConfig.maxCompatibility()) }) { Text("Max Compat") }
-            OutlinedButton(onClick = { onConfigChange(EngineConfig.batterySaver()) }) { Text("Battery") }
-        }
-
-        HorizontalDivider()
-        Text("Graphics Backend: \${config.graphicsBackend.uppercase()}")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("vulkan", "gles32", "gles20", "software").forEach { b ->
-                FilterChip(
-                    selected = config.graphicsBackend == b,
-                    onClick = { onConfigChange(config.copy(profile = "custom", graphicsBackend = b)) },
-                    label = { Text(b.uppercase()) }
-                )
-            }
-        }
-
-        Text("Resolution Scale: \${"%.2f".format(config.resolutionScale)}x")
-        Slider(
-            value = config.resolutionScale,
-            onValueChange = { onConfigChange(config.copy(profile = "custom", resolutionScale = it)) },
-            valueRange = 0.5f..4.0f
-        )
-
-        Text("Speed Multiplier: \${"%.2f".format(config.speedMultiplier)}x")
-        Slider(
-            value = config.speedMultiplier,
-            onValueChange = { onConfigChange(config.copy(profile = "custom", speedMultiplier = it)) },
-            valueRange = 0.25f..5.0f
-        )
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("VSync")
-            Switch(
-                checked = config.vsyncEnabled,
-                onCheckedChange = { onConfigChange(config.copy(profile = "custom", vsyncEnabled = it)) }
-            )
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Multi-threading (Affinity \${config.cpuCoreAffinityMask})")
-            Switch(
-                checked = config.multiThreadingEnabled,
-                onCheckedChange = { onConfigChange(config.copy(profile = "custom", multiThreadingEnabled = it)) }
-            )
-        }
-
-        Text("Audio Backend: \${config.audioBackend.uppercase()} · \${config.sampleRateHz} Hz · \${config.bufferSizeFrames} frames")
-        Slider(
-            value = config.bufferSizeFrames.toFloat(),
-            onValueChange = { onConfigChange(config.copy(profile = "custom", bufferSizeFrames = it.toInt())) },
-            valueRange = 64f..2048f
-        )
-    }
-}
-`,
-    },
-    {
-      path: `${basePath}/screens/ControlEditorScreen.kt`,
-      category: 'kotlin-ui',
-      language: 'kotlin',
-      summary: 'Live drag-and-drop freeform layout canvas for resizing, rotating, and rebinding virtual controls.',
-      content: `package ${pkg}.ui.screens
-
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
-import ${pkg}.model.ControlProfile
-import kotlin.math.roundToInt
-
-@Composable
-fun ControlEditorScreen(
-    profiles: List<ControlProfile>,
-    modifier: Modifier = Modifier,
-    onProfilesChange: (List<ControlProfile>) -> Unit
-) {
-    var activeIndex by remember { mutableIntStateOf(0) }
-    var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }
-    val active = profiles.getOrNull(activeIndex) ?: return
-
-    Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
-        Text("Freeform Control Editor — \${active.name}", style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(10.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .background(Color(0xFF0E131D), RoundedCornerShape(10.dp))
-                .onSizeChanged { canvasSize = it }
-        ) {
-            active.elements.forEachIndexed { idx, el ->
-                val shape = when (el.shape) {
-                    "square" -> RoundedCornerShape(4.dp)
-                    "rounded" -> RoundedCornerShape(12.dp)
-                    else -> CircleShape
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                ((el.xPercent / 100f) * canvasSize.width - el.sizeDp).roundToInt(),
-                                ((el.yPercent / 100f) * canvasSize.height - el.sizeDp).roundToInt()
-                            )
-                        }
-                        .size(el.sizeDp.dp)
-                        .rotate(el.rotationDeg)
-                        .alpha(el.opacity)
-                        .background(Color(android.graphics.Color.parseColor(el.colorHex)), shape)
-                        .pointerInput(el.id, canvasSize) {
-                            detectDragGestures { change, drag ->
-                                change.consume()
-                                val nx = (el.xPercent + (drag.x / canvasSize.width) * 100f).coerceIn(5f, 95f)
-                                val ny = (el.yPercent + (drag.y / canvasSize.height) * 100f).coerceIn(5f, 95f)
-                                val nextElements = active.elements.toMutableList()
-                                nextElements[idx] = el.copy(xPercent = nx, yPercent = ny)
-                                val nextProfiles = profiles.toMutableList()
-                                nextProfiles[activeIndex] = active.copy(elements = nextElements)
-                                onProfilesChange(nextProfiles)
-                            }
-                        }
-                ) {
-                    Text(el.label, color = Color.White, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-    }
-}
-`,
-    },
-    {
-      path: `${basePath}/screens/SaveManagerScreen.kt`,
-      category: 'kotlin-ui',
-      language: 'kotlin',
-      summary: 'Manager UI for Flash .sol SharedObjects and .vsf state snapshots.',
-      content: `package ${pkg}.ui.screens
-
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import ${pkg}.model.GameEntry
-import ${pkg}.storage.SaveStateManager
-import java.io.File
-
-@Composable
-fun SaveManagerScreen(
-    games: List<GameEntry>,
-    saveStateManager: SaveStateManager,
-    modifier: Modifier = Modifier
-) {
-    val ctx = LocalContext.current
-    var status by remember { mutableStateOf("") }
-
-    Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("SharedObject (.sol) & Snapshots", style = MaterialTheme.typography.titleLarge)
-            Button(onClick = {
-                val out = File(ctx.cacheDir, "exports/voltswf_saves_backup.zip").apply { parentFile?.mkdirs() }
-                saveStateManager.backupAllToZip(out)
-                status = "Backup saved: \${out.name}"
-            }) { Text("Backup All") }
-        }
-        if (status.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Text(status, style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.height(12.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(games, key = { it.id }) { g ->
-                val saves = remember(g.id) { saveStateManager.listGameSaves(g.id) }
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(g.title, style = MaterialTheme.typography.titleMedium)
-                        Text("\${saves.size} save object(s) stored offline", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-    }
-}
-`,
-    },
-    {
-      path: `${basePath}/screens/DebugOverlayHud.kt`,
-      category: 'kotlin-ui',
-      language: 'kotlin',
-      summary: 'Toggleable real-time HUD showing FPS, Frame Time, RAM, CPU/GPU load, AVM version, and AS logs.',
-      content: `package ${pkg}.ui.screens
-
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import ${pkg}.model.ConsoleLogEntry
-import ${pkg}.model.DebugTelemetry
-
-@Composable
-fun DebugOverlayHud(
-    visible: Boolean,
-    telemetry: DebugTelemetry,
-    logs: List<ConsoleLogEntry>,
-    crashBanner: String?,
-    onToggleHud: () -> Unit,
-    onSaveState: () -> Unit,
-    onLoadState: () -> Unit,
-    onExit: () -> Unit
-) {
-    var showConsole by remember { mutableStateOf(false) }
-
-    Box(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        if (visible) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .background(Color(0xC00B0E14), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("\${"%.1f".format(telemetry.fps)} FPS", color = Color(0xFFF59E0B))
-                Text("\${"%.2f".format(telemetry.frameTimeMs)} ms", color = Color.White)
-                Text("\${"%.0f".format(telemetry.ramMb)} MB", color = Color.LightGray)
-                Text(telemetry.avmVersion, color = Color.LightGray)
-                Text(telemetry.backendActive, color = Color.LightGray)
-            }
-        }
-
-        Row(
-            modifier = Modifier.align(Alignment.TopEnd),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            TextButton(onClick = onSaveState) { Text("Save") }
-            TextButton(onClick = onLoadState) { Text("Load") }
-            TextButton(onClick = { showConsole = !showConsole }) { Text("Log") }
-            TextButton(onClick = onToggleHud) { Text("HUD") }
-            TextButton(onClick = onExit) { Text("Exit") }
-        }
-
-        if (showConsole) {
-            LazyColumn(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(140.dp)
-                    .background(Color(0xE60B0E14), RoundedCornerShape(8.dp))
-                    .padding(8.dp)
-            ) {
-                items(logs) { log ->
-                    Text("[\${log.level}] \${log.source}: \${log.message}", color = Color(0xFFCBD5E1))
-                }
-            }
-        }
-
-        if (crashBanner != null) {
-            AlertDialog(
-                onDismissRequest = onExit,
-                title = { Text("Runtime Recovery") },
-                text = { Text(crashBanner) },
-                confirmButton = { Button(onClick = onExit) { Text("Return to Library") } }
-            )
-        }
-    }
-}
-`,
-    },
-    {
-      path: `${basePath}/components/VirtualControllerOverlay.kt`,
-      category: 'kotlin-ui',
-      language: 'kotlin',
-      summary: 'Multi-touch Compose overlay dispatching D-Pad, Analog Joystick, Touchpad, and Macro events.',
-      content: `package ${pkg}.ui.components
-
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
-import ${pkg}.model.ControlProfile
-import kotlin.math.roundToInt
-
-@Composable
-fun VirtualControllerOverlay(
-    profile: ControlProfile,
-    onTrigger: (String, String, String, List<String>, Boolean, Int, Boolean) -> Unit,
-    onTouchpadDelta: (Float, Float) -> Unit
-) {
-    var size by remember { mutableStateOf(IntSize(1, 1)) }
-    Box(modifier = Modifier.fillMaxSize().onSizeChanged { size = it }) {
-        profile.elements.forEach { el ->
-            val shape = when (el.shape) {
-                "square" -> RoundedCornerShape(6.dp)
-                "rounded" -> RoundedCornerShape(14.dp)
-                else -> CircleShape
-            }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            ((el.xPercent / 100f) * size.width - el.sizeDp).roundToInt(),
-                            ((el.yPercent / 100f) * size.height - el.sizeDp).roundToInt()
-                        )
-                    }
-                    .size(el.sizeDp.dp)
-                    .rotate(el.rotationDeg)
-                    .alpha(el.opacity)
-                    .background(Color(android.graphics.Color.parseColor(el.colorHex)), shape)
-                    .pointerInput(el.id) {
-                        if (el.type == "touchpad") {
-                            detectDragGestures { change, drag ->
-                                change.consume()
-                                onTouchpadDelta(
-                                    drag.x * profile.touchpadSensitivity,
-                                    drag.y * profile.touchpadSensitivity
-                                )
-                            }
-                        } else {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                onTrigger(el.id, el.bindType, el.primaryKey, el.macroKeys, el.turboEnabled, el.turboRateHz, true)
-                                waitForUpOrCancellation()
-                                onTrigger(el.id, el.bindType, el.primaryKey, el.macroKeys, el.turboEnabled, el.turboRateHz, false)
-                            }
-                        }
-                    }
-            ) {
-                Text(el.label, color = Color.White)
-            }
-        }
-    }
-}
-`,
-    },
-  ];
+  const oldPkg = 'org.voltswf.emulator';
+  const oldDir = 'org/voltswf/emulator';
+  const newPkg = meta.packageName;
+  const newDir = newPkg.replace(/\./g, '/');
+  return SYNCED_FILES.map((f) => ({
+    ...f,
+    path: f.path.replace(oldDir, newDir),
+    content: f.content.split(oldPkg).join(newPkg),
+  }));
 }

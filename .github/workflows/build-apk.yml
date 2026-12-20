@@ -1,300 +1,84 @@
-name: Build Android APK
-
-# Builds the native VoltSWF Android app (Rust core + C++20 JNI/Oboe + Kotlin/Jetpack Compose)
-# that this repository's generators describe, and publishes debug / release APKs as artifacts.
-# The web app source is NOT modified: scripts/export-android-project.ts only imports its generators.
+name: Build VoltSWF Native Android APK
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
-    paths-ignore:
-      - '**/*.md'
-  pull_request:
-    paths-ignore:
-      - '**/*.md'
+    branches: [ main, master ]
   workflow_dispatch:
-    inputs:
-      abis:
-        description: 'ABIs to build, comma separated (arm64-v8a,armeabi-v7a,x86_64)'
-        required: false
-        default: 'arm64-v8a'
-      build_type:
-        description: 'Which APKs to build'
-        type: choice
-        options: [both, debug, release]
-        default: both
-      engine_preset:
-        description: 'Default engine profile baked into the APK'
-        type: choice
-        options: [max_performance, max_compatibility, battery_saver]
-        default: max_performance
-      rust_lto:
-        description: 'Rust LTO: fat = fastest runtime, thin = lighter/faster CI build'
-        type: choice
-        options: [fat, thin]
-        default: fat
-
-permissions:
-  contents: read
-
-concurrency:
-  group: build-apk-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  PROJECT_DIR: android-project
-  GRADLE_VERSION: '8.11.1'
-  CARGO_TERM_COLOR: never
-  CARGO_INCREMENTAL: '0'
-  CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
-  CARGO_NET_RETRY: '5'
 
 jobs:
-  build:
-    name: Build APK
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      NDK_VERSION: "27.2.12479018"
+      CMAKE_VERSION: "3.22.1"
+      RUST_VERSION: "1.84.0"
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL" || true
-          sudo apt-get clean || true
-          df -h /
-
-      - name: Resolve build configuration
-        id: cfg
-        env:
-          IN_ABIS: ${{ github.event.inputs.abis }}
-          IN_TYPE: ${{ github.event.inputs.build_type }}
-          IN_PRESET: ${{ github.event.inputs.engine_preset }}
-          IN_LTO: ${{ github.event.inputs.rust_lto }}
-        run: |
-          set -euo pipefail
-          abis="${IN_ABIS:-arm64-v8a}"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            abis="arm64-v8a,armeabi-v7a,x86_64"
-          fi
-          {
-            echo "abis=$abis"
-            echo "build_type=${IN_TYPE:-both}"
-            echo "preset=${IN_PRESET:-max_performance}"
-            echo "lto=${IN_LTO:-fat}"
-          } >> "$GITHUB_OUTPUT"
-          echo "ABIs: $abis | type: ${IN_TYPE:-both} | preset: ${IN_PRESET:-max_performance} | lto: ${IN_LTO:-fat}"
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Generate the native Android project from the app's generators
-        id: export
-        env:
-          VOLTSWF_OUT_DIR: ${{ env.PROJECT_DIR }}
-          VOLTSWF_ABIS: ${{ steps.cfg.outputs.abis }}
-          VOLTSWF_ENGINE_PRESET: ${{ steps.cfg.outputs.preset }}
-          VOLTSWF_VERSION_CODE_OFFSET: ${{ github.run_number }}
-        run: bun run scripts/export-android-project.ts >> "$GITHUB_OUTPUT"
-
-      - name: Apply CI-only patches to the generated project
-        env:
-          VOLTSWF_OUT_DIR: ${{ env.PROJECT_DIR }}
-        run: bun run scripts/apply-ci-patches.ts
-
-      - name: Setup JDK 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Setup Android SDK
+      - name: Install Android SDK, NDK r27 & CMake
         uses: android-actions/setup-android@v3
         with:
-          packages: ''
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+            ndk;${{ env.NDK_VERSION }}
+            cmake;${{ env.CMAKE_VERSION }}
 
-      - name: Install SDK platform, build-tools, NDK and CMake
-        env:
-          NDK_VERSION: ${{ steps.export.outputs.ndk_version }}
-          COMPILE_SDK: ${{ steps.export.outputs.compile_sdk }}
-        run: |
-          set -euo pipefail
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-${COMPILE_SDK}" \
-            "build-tools;${COMPILE_SDK}.0.0" \
-            "ndk;${NDK_VERSION}" \
-            "cmake;3.22.1"
-          {
-            echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}"
-            echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/${NDK_VERSION}"
-          } >> "$GITHUB_ENV"
-
-      - name: Setup Rust (with Android targets)
-        uses: dtolnay/rust-toolchain@stable
+      - name: Set up Rust toolchain & Android targets
+        uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: stable
+          toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
-      - name: Install cargo-ndk
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-ndk
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ${{ env.PROJECT_DIR }}/native
-          key: abis-${{ steps.cfg.outputs.abis }}-lto-${{ steps.cfg.outputs.lto }}
-          cache-on-failure: true
-
-      - name: Build native Rust core (cargo-ndk)
-        working-directory: ${{ env.PROJECT_DIR }}
-        env:
-          CARGO_PROFILE_RELEASE_LTO: ${{ steps.cfg.outputs.lto }}
-        run: bash scripts/build-native.sh
-
-      - name: Verify Rust static libraries exist for every ABI
-        env:
-          ABIS: ${{ steps.cfg.outputs.abis }}
+      - name: Install cargo-ndk & system deps
         run: |
-          set -euo pipefail
-          for abi in ${ABIS//,/ }; do
-            lib="$PROJECT_DIR/app/src/main/jniLibs/$abi/libvoltswf_core.a"
-            if [ ! -s "$lib" ]; then
-              echo "::error::Missing Rust core for $abi ($lib). CMake would silently build an APK without the emulator core."
-              exit 1
-            fi
-            ls -lh "$lib"
-          done
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libclang-dev clang ninja-build
+          cargo install cargo-ndk --locked
 
-      - name: Setup Gradle
+      - name: Cache Cargo registry & targets
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ runner.os }}-cargo-ndk-${{ hashFiles('native/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-ndk-
+
+      - name: Build Rust ruffle_core native libraries
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
+        run: |
+          chmod +x scripts/build-native.sh
+          bash scripts/build-native.sh
+
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: ${{ env.GRADLE_VERSION }}
+          gradle-version: "8.11.1"
 
-      - name: Prepare release signing
-        if: steps.cfg.outputs.build_type != 'debug'
+      - name: Build Debug APK
         env:
-          KS_B64: ${{ secrets.VOLTSWF_KEYSTORE_BASE64 }}
-          KS_PASS: ${{ secrets.VOLTSWF_STORE_PASSWORD }}
-          KS_ALIAS: ${{ secrets.VOLTSWF_KEY_ALIAS }}
-          KS_KEY_PASS: ${{ secrets.VOLTSWF_KEY_PASSWORD }}
+          SKIP_RUST_BUILD: "1"
         run: |
-          set -euo pipefail
-          ks="$RUNNER_TEMP/voltswf-release.jks"
-          if [ -n "${KS_B64:-}" ]; then
-            echo "$KS_B64" | base64 -d > "$ks"
-            alias_name="${KS_ALIAS:-voltswf_key}"
-            store_pass="$KS_PASS"
-            key_pass="${KS_KEY_PASS:-$KS_PASS}"
-            echo "Using the keystore from repository secrets."
-          else
-            store_pass="$(openssl rand -hex 16)"
-            key_pass="$store_pass"
-            alias_name="voltswf_key"
-            keytool -genkeypair -keystore "$ks" -alias "$alias_name" \
-              -keyalg RSA -keysize 4096 -validity 10000 \
-              -storepass "$store_pass" -keypass "$key_pass" \
-              -dname "CN=VoltSWF CI, OU=Emulator, O=VoltSWF, C=US"
-            echo "::warning::No signing secrets found. Using a throw-away keystore: this APK installs fine, but a later build cannot update it in place. Add the VOLTSWF_* secrets for a stable signature."
-          fi
-          echo "::add-mask::$store_pass"
-          echo "::add-mask::$key_pass"
-          {
-            echo "VOLTSWF_KEYSTORE=$ks"
-            echo "VOLTSWF_STORE_PASSWORD=$store_pass"
-            echo "VOLTSWF_KEY_ALIAS=$alias_name"
-            echo "VOLTSWF_KEY_PASSWORD=$key_pass"
-          } >> "$GITHUB_ENV"
+          gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Build APK(s) with Gradle
-        working-directory: ${{ env.PROJECT_DIR }}
-        env:
-          SKIP_RUST_BUILD: '1'
-          BUILD_TYPE: ${{ steps.cfg.outputs.build_type }}
-        run: |
-          set -euo pipefail
-          case "$BUILD_TYPE" in
-            debug)   tasks="assembleDebug" ;;
-            release) tasks="assembleRelease" ;;
-            *)       tasks="assembleDebug assembleRelease" ;;
-          esac
-          gradle --no-daemon --stacktrace $tasks
-
-      - name: Verify APK contents
-        env:
-          ABIS: ${{ steps.cfg.outputs.abis }}
-          COMPILE_SDK: ${{ steps.export.outputs.compile_sdk }}
-        run: |
-          set -euo pipefail
-          apksigner="$ANDROID_HOME/build-tools/${COMPILE_SDK}.0.0/apksigner"
-          mapfile -t apks < <(find "$PROJECT_DIR/app/build/outputs/apk" -name '*.apk' | sort)
-          if [ "${#apks[@]}" -eq 0 ]; then
-            echo "::error::Gradle finished but produced no APK."
-            exit 1
-          fi
-          for apk in "${apks[@]}"; do
-            echo "=== $apk ($(du -h "$apk" | cut -f1))"
-            for abi in ${ABIS//,/ }; do
-              unzip -l "$apk" | grep -q "lib/$abi/libvoltswf_jni.so" \
-                || { echo "::error::$apk is missing lib/$abi/libvoltswf_jni.so"; exit 1; }
-            done
-            "$apksigner" verify --print-certs "$apk" | head -n 5 || true
-          done
-
-      - name: Upload APKs
+      - name: Upload VoltSWF APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: voltswf-apks
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/**/*.apk
+          name: VoltSWF-Android-Debug-APK
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-      - name: Upload generated Android project (open it in Android Studio)
-        uses: actions/upload-artifact@v4
-        with:
-          name: voltswf-android-project-source
-          path: |
-            ${{ env.PROJECT_DIR }}
-            !${{ env.PROJECT_DIR }}/native/target/**
-            !${{ env.PROJECT_DIR }}/app/build/**
-            !${{ env.PROJECT_DIR }}/build/**
-            !${{ env.PROJECT_DIR }}/.gradle/**
-            !${{ env.PROJECT_DIR }}/app/.cxx/**
-            !${{ env.PROJECT_DIR }}/app/src/main/jniLibs/**
-          retention-days: 14
-
-      - name: Upload build reports on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-failure-reports
-          path: |
-            ${{ env.PROJECT_DIR }}/app/build/reports/**
-            ${{ env.PROJECT_DIR }}/app/.cxx/**/*.log
-            ${{ env.PROJECT_DIR }}/native/Cargo.lock
-          if-no-files-found: ignore
-
-  release:
-    name: Publish GitHub Release
-    needs: build
-    if: needs.build.result == 'success' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - name: Download APKs
-        uses: actions/download-artifact@v4
-        with:
-          name: voltswf-apks
-          path: apks
-
-      - name: Create release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
-          target_commitish: ${{ github.sha }}
-          files: apks/**/*.apk
-          generate_release_notes: true

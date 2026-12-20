@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.VoltSWF" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B0E14</item>
+        <item name="android:statusBarColor">#0B0E14</item>
+        <item name="android:navigationBarColor">#0B0E14</item>
+    </style>
+
+    <style name="Theme.VoltSWF.Fullscreen" parent="Theme.VoltSWF">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowBackground">#000000</item>
+    </style>
+</resources>

@@ -1,0 +1,46 @@
+name: Build Verified Ruffle Android APK (Upstream Open-Source)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-upstream-ruffle-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout official ruffle-rs/ruffle-android
+        uses: actions/checkout@v4
+        with:
+          repository: ruffle-rs/ruffle-android
+          path: ruffle-android
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Rust stable & Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build official Ruffle Android APK
+        working-directory: ruffle-android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload Verified Ruffle Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ruffle-Official-Android-APK
+          path: ruffle-android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
